@@ -1,5 +1,4 @@
 import graphene
-import json
 import uuid
 import graphene_django_optimizer as gql_optimizer
 
@@ -24,6 +23,7 @@ from tasks_management.apps import TasksManagementConfig, require
 from tasks_management.data_masking import (
     TASK_HISTORY_MASKING_MODEL, TASK_MASKING_MODEL, check_entity_string_filter, unmasked_task_order_by,
 )
+from tasks_management.entity_label import filter_by_entity_label
 from tasks_management.validation import pending_tasks
 
 
@@ -139,14 +139,13 @@ class Query(graphene.ObjectType):
             filters.append(group_tasks_filter(groupId))
 
         # Scoped here, not only by the type hook: the entityString filter below
-        # walks the rows in Python, and must only see the ones the user may.
+        # reads the entity types of these rows, and must only see the ones the user may.
         query = Task.get_queryset(Task.objects.filter(*filters), user)
 
         entity_string = kwargs.get("entityString__Icontains")
         if entity_string:
             check_entity_string_filter(user, TASK_MASKING_MODEL)
-            task_ids = [task.id for task in query if entity_string.lower() in str(task.entity).lower()]
-            query = query.filter(id__in=task_ids)
+            query = filter_by_entity_label(query, entity_string)
 
         return gql_optimizer.query(query, info)
 
@@ -174,14 +173,13 @@ class Query(graphene.ObjectType):
             filters.append(group_tasks_filter(groupId))
 
         # Scoped here, not only by the type hook: the entityString filter below
-        # walks the rows in Python, and must only see the ones the user may.
+        # reads the entity types of these rows, and must only see the ones the user may.
         query = Task.get_queryset(Task.history.filter(*filters), user)
 
         entity_string = kwargs.get("entityString__Icontains")
         if entity_string:
             check_entity_string_filter(user, TASK_HISTORY_MASKING_MODEL)
-            task_ids = [task.id for task in query if entity_string.lower() in str(task.entity).lower()]
-            query = query.filter(id__in=task_ids)
+            query = filter_by_entity_label(query, entity_string)
 
         return gql_optimizer.query(query, info)
 
