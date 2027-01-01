@@ -49,8 +49,8 @@ def group_tasks_filter(group_id):
 
 class MaskedOrderedConnectionField(OrderedDjangoFilterConnectionField):
     """Core's ordered connection leaving out, for a user without the masked-data right, the ``orderBy`` terms
-    whose path traverses a JSON field (``unmasked_task_order_by``). Every ordered connection of the module
-    uses it."""
+    whose path traverses a JSON field or a relation to another module's model (``unmasked_task_order_by``). Every
+    ordered connection of the module uses it."""
 
     @classmethod
     def resolve_queryset(cls, connection, iterable, info, args, filtering_args, filterset_class):

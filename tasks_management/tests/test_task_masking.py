@@ -236,15 +236,17 @@ class OrderedConnectionsMaskingTest(openIMISGraphQLTestCase):
                 TaskExecutor(task_group=group, user=user).save(username=admin.username)
             flow = TaskFlow(code=f"mask_ord_{name}", name=f"mask_ord_{name}")
             flow.save(username=admin.username)
+            creator = create_test_interactive_user(username=f"mask_ord_{name.lower()}")
             task = Task(
                 source="mask_ord_source", status=Task.Status.ACCEPTED, business_event="mask_task_event",
                 executor_action_event=TasksManagementConfig.default_executor_event, business_status={},
                 task_group=group, flow=flow, data={"incoming_data": {"first_name": name}}, json_ext={})
-            task.save(username=admin.username)
+            task.save(username=creator.username)
             decision = TaskDecision(task=task, user=cls.reader, decision=TaskDecision.Decision.APPROVED)
             decision.save(username=admin.username)
-            for row in (group, flow, decision):
+            for row in (group, flow, decision, task):
                 cls.names[str(row.id)] = name
+            cls.names[str(task.history.get().history_id)] = name
         cls.masks = [TaskTestMask(), HistoricalTaskTestMask()]
         MaskingClassRegistryPoint.register_masking_class(cls.masks)
 
@@ -291,3 +293,54 @@ class OrderedConnectionsMaskingTest(openIMISGraphQLTestCase):
                 self.assertEqual(ascending, sorted(ascending))
                 self.assertEqual(self._names("unmasked", field, arguments, f"-{order}", name_of),
                                  sorted(ascending, reverse=True))
+
+    TASKS = 'source: "mask_ord_source"'
+    # The name of the user who created the task: a field of a model of another module.
+    OTHER_MODULE_ORDERS = (
+        ("task", TASKS, "user_created__username"),
+        ("task", TASKS, "userCreated_Username"),
+        ("taskHistory", TASKS, "user_created__username"),
+        ("taskGroup", 'code_Istartswith: "mask_ord_"', "task__user_created__username"),
+        ("taskFlow", 'code_Istartswith: "mask_ord_"', "tasks__user_created__username"),
+        ("taskDecision", 'task_Source: "mask_ord_source"', "task__user_created__username"),
+        ("taskExecutor", 'taskGroup_Code_Istartswith: "mask_ord_"', "task_group__task__user_created__username"),
+    )
+    OWN_ORDERS = (
+        ("task", TASKS, "task_group__code"),
+        ("task", TASKS, "taskGroup_Code"),
+        ("taskHistory", TASKS, "task_group__code"),
+        ("taskGroup", 'code_Istartswith: "mask_ord_"', "code"),
+        ("taskFlow", 'code_Istartswith: "mask_ord_"', "tasks__task_group__code"),
+        ("taskDecision", 'task_Source: "mask_ord_source"', "task__flow__code"),
+        ("taskExecutor", 'taskGroup_Code_Istartswith: "mask_ord_"', "task_group__code"),
+    )
+
+    def _both_ways(self, who, field, arguments, order):
+        name_of = self._name_of(field)
+        return [self._names(who, field, arguments, term, name_of) for term in (order, f"-{order}")]
+
+    def test_an_ordering_by_another_module_s_field_is_left_out_without_the_masked_data_right(self):
+        for field, arguments, order in self.OTHER_MODULE_ORDERS:
+            with self.subTest(field=field, order=order):
+                ascending, descending = self._both_ways("reader", field, arguments, order)
+                self.assertEqual(ascending, descending)
+
+    def test_an_ordering_by_another_module_s_field_applies_with_the_masked_data_right(self):
+        for field, arguments, order in self.OTHER_MODULE_ORDERS:
+            with self.subTest(field=field, order=order):
+                ascending, descending = self._both_ways("unmasked", field, arguments, order)
+                self.assertEqual((ascending, descending), (sorted(ascending), sorted(ascending, reverse=True)))
+
+    def test_an_ordering_by_the_module_s_own_fields_applies_to_every_reader(self):
+        for who in self.tokens:
+            for field, arguments, order in self.OWN_ORDERS:
+                with self.subTest(who=who, field=field, order=order):
+                    ascending, descending = self._both_ways(who, field, arguments, order)
+                    self.assertEqual((ascending, descending), (sorted(ascending), sorted(ascending, reverse=True)))
+
+    def test_an_ordering_by_the_key_of_a_relation_applies_to_every_reader(self):
+        for who in self.tokens:
+            for field in ("task", "taskHistory"):
+                with self.subTest(who=who, field=field):
+                    ascending, descending = self._both_ways(who, field, self.TASKS, "taskGroup")
+                    self.assertEqual(ascending, descending[::-1])
