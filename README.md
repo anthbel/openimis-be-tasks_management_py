@@ -27,9 +27,11 @@ entity's string in `entityString`). The module masks them with the masks other m
   reader without the masked-data right.
 - while a Task or HistoricalTask mask is registered, the `orderBy` terms of every ordered connection of the
   module (`task`, `taskHistory`, `taskGroup`, `taskExecutor`, `taskFlow`, `taskDecision`) whose path traverses a
-  JSON field (the task's `data` or `json_ext`, a task reached through a relation, or another model's JSON field
-  such as a duplicate candidate's evidence) or names no field are left out for a reader without the masked-data
-  right (logged at info); the primary key orders last.
+  JSON field (the task's `data` or `json_ext`, or those of a task reached through a relation), follows a relation
+  to another module's model (`userCreated_Username`, the rows another module attaches to a task) or names no
+  field are left out for a reader without the masked-data right (logged at info); the primary key orders last.
+  The fields of the module's own models order for every reader, through its relations included
+  (`taskGroup_Code`).
 
 With no mask registered, tasks are returned as stored.
 

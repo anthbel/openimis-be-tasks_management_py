@@ -97,18 +97,35 @@ def traverses_json_field(model, lookup):
     return False
 
 
-def unmasked_json_order_by(user, model, order_by, applies=True):
-    """``order_by`` less, for a user without the masked-data right and while ``applies``, its terms whose path
-    traverses a JSON field (``traverses_json_field``): JSON fields hold the copies of masked values, so such an
-    ordering would tell them. The primary key orders last, so the order stays total and pages neither repeat
-    nor skip rows."""
+def leaves_the_module(model, lookup):
+    """Whether the ``__`` lookup ``lookup`` from ``model`` follows a relation to a model of another app, or names
+    something that is not a field. Ordering by the relation alone counts: it follows that model's own ordering."""
+    module = model._meta.app_label
+    for part in lookup.split("__"):
+        try:
+            field = model._meta.get_field(part)
+        except FieldDoesNotExist:
+            return True
+        if not field.is_relation:
+            return False
+        model = field.related_model
+        if model is None or model._meta.app_label != module:
+            return True
+    return False
+
+
+def unmasked_json_order_by(user, model, order_by, applies=True, hides=traverses_json_field):
+    """``order_by`` less, for a user without the masked-data right and while ``applies``, its terms with
+    a lookup that ``hides(model, lookup)`` holds for. By default these are the lookups traversing a JSON field
+    (``traverses_json_field``): JSON fields hold the copies of masked values, so such an ordering would tell them.
+    The primary key orders last, so the order stays total and pages neither repeat nor skip rows."""
     if not order_by:
         return order_by
     terms = [order_by] if isinstance(order_by, str) else list(order_by)
     kept = terms
     if applies and not may_see_masked(user):
         kept = [term for term in terms if term == "?" or not any(
-            traverses_json_field(model, lookup) for lookup in _order_lookups(term))]
+            hides(model, lookup) for lookup in _order_lookups(term))]
         if len(kept) < len(terms):
             logger.info("orderBy %s of %s left out for a user without the masked-data right",
                         [term for term in terms if term not in kept], model.__name__)
@@ -118,8 +135,14 @@ def unmasked_json_order_by(user, model, order_by, applies=True):
     return kept
 
 
+def _hidden_in_task_lists(model, lookup):
+    return traverses_json_field(model, lookup) or leaves_the_module(model, lookup)
+
+
 def unmasked_task_order_by(user, model, order_by):
     """``unmasked_json_order_by`` on any of this module's models while a Task or HistoricalTask mask is
-    registered: every model of the module reaches the tasks' data through its relations."""
+    registered: every model of the module reaches the tasks' data through its relations. The terms following a
+    relation to another module's model (``leaves_the_module``) are left out too: whether that model's fields are
+    masked is known to its module only."""
     masked = any(registered_mask(name) is not None for name in (TASK_MASKING_MODEL, TASK_HISTORY_MASKING_MODEL))
-    return unmasked_json_order_by(user, model, order_by, applies=masked)
+    return unmasked_json_order_by(user, model, order_by, applies=masked, hides=_hidden_in_task_lists)
