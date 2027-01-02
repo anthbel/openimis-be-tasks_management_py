@@ -8,6 +8,7 @@ from graphene_django import DjangoObjectType
 
 from core import ExtendedConnection, prefix_filterset
 from core.gql_queries import UserGQLType
+from tasks_management.access import NodeRightMixin, check_signed_in
 from tasks_management.apps import TasksManagementConfig
 from tasks_management.data_masking import (
     TASK_HISTORY_MASKING_MODEL, TASK_MASKING_MODEL, mask_task, masked_entity_string, masking_resolver,
@@ -34,7 +35,8 @@ def is_task_triage(user):
                           + TasksManagementConfig.gql_task_group_delete_perms)
 
 
-class TaskGQLType(ScopedQuerysetMixin, DjangoObjectType):
+class TaskGQLType(NodeRightMixin, ScopedQuerysetMixin, DjangoObjectType):
+    node_perms = "gql_task_search_perms"
     uuid = graphene.String(source='uuid')
     business_data = graphene.JSONString()
     entity_string = graphene.String()
@@ -100,7 +102,8 @@ class TaskGQLType(ScopedQuerysetMixin, DjangoObjectType):
         return masked_entity_string(info, self, TASK_MASKING_MODEL, _task_entity_string)
 
 
-class TaskHistoryGQLType(DjangoObjectType):
+class TaskHistoryGQLType(NodeRightMixin, DjangoObjectType):
+    node_perms = "gql_task_search_perms"
     uuid = graphene.String(source='uuid')
     business_data = graphene.JSONString()
     entity_string = graphene.String()
@@ -164,7 +167,8 @@ class TaskHistoryGQLType(DjangoObjectType):
         return Task.get_queryset(queryset, info)
 
 
-class TaskGroupGQLType(DjangoObjectType):
+class TaskGroupGQLType(NodeRightMixin, DjangoObjectType):
+    node_perms = "gql_task_group_search_perms"
     uuid = graphene.String(source='uuid')
     user = graphene.List(UserGQLType)
 
@@ -188,7 +192,8 @@ class TaskGroupGQLType(DjangoObjectType):
         return TaskExecutor.objects.filter(task_group_id=task_group_id)
 
 
-class TaskExecutorGQLType(ScopedQuerysetMixin, DjangoObjectType):
+class TaskExecutorGQLType(NodeRightMixin, ScopedQuerysetMixin, DjangoObjectType):
+    node_perms = "gql_task_group_search_perms"
     uuid = graphene.String(source='uuid')
 
     class Meta:
@@ -205,7 +210,8 @@ class TaskExecutorGQLType(ScopedQuerysetMixin, DjangoObjectType):
         connection_class = ExtendedConnection
 
 
-class TaskFlowStepGQLType(DjangoObjectType):
+class TaskFlowStepGQLType(NodeRightMixin, DjangoObjectType):
+    node_perms = "gql_task_flow_search_perms"
     uuid = graphene.String(source='uuid')
     # Resolved inherit-or-override values so the FE can render
     # "Inherit (ALL)" without re-implementing the inheritance rule.
@@ -231,7 +237,8 @@ class TaskFlowStepGQLType(DjangoObjectType):
         return self.effective_threshold()
 
 
-class TaskFlowGQLType(DjangoObjectType):
+class TaskFlowGQLType(NodeRightMixin, DjangoObjectType):
+    node_perms = "gql_task_flow_search_perms"
     uuid = graphene.String(source='uuid')
     task_sources = graphene.List(graphene.String)
     steps = graphene.List(TaskFlowStepGQLType)
@@ -329,6 +336,12 @@ class TaskDecisionGQLType(DjangoObjectType):
             **prefix_filterset("task__", TaskGQLType._meta.filter_fields),
         }
         connection_class = ExtendedConnection
+
+    @classmethod
+    def get_node(cls, info, id):
+        # The taskDecision list checks no right: get_queryset keeps the decisions of the tasks the caller sees.
+        check_signed_in(info.context.user)
+        return super().get_node(info, id)
 
     @classmethod
     def get_queryset(cls, queryset, info):
