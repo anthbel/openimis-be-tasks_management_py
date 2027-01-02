@@ -13,6 +13,10 @@ It is dedicated to be deployed as a module of [openimis-be_py](https://github.co
 ## GraphQl Queries
 * task, taskGroup, taskExecutor, taskFlow, taskDecision, taskAssignmentTargets
 
+A lookup by node id (`node(id)`) needs the right its list query checks: the task right for a task and its history, the
+task group right for a group and an executor, the task flow right for a flow and a step. A decision is read by who sees
+its task.
+
 ## Data masking
 Tasks hold copies of the data of the entities they act on (`data`, `json_ext`, `businessData`, and the
 entity's string in `entityString`). The module masks them with the masks other modules register through
